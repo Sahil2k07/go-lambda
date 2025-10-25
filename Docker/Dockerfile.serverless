@@ -1,0 +1,36 @@
+FROM oven/bun:latest AS fe-builder
+
+WORKDIR /app
+
+ENV ESBUILD_BINARY_PATH=/usr/bin/node
+
+COPY client/package.json .
+
+RUN bun install
+
+COPY client/. .
+
+RUN bun run build
+
+FROM golang:1.25.3-alpine3.22 AS be-builder
+
+WORKDIR /app
+
+COPY server/go.mod .
+COPY server/go.sum .
+
+RUN go mod tidy
+
+COPY server/. .
+
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=mod -o main ./cmd/serverless
+
+FROM public.ecr.aws/lambda/go:1
+
+WORKDIR /var/task
+
+COPY --from=be-builder /app/main ${LAMBDA_TASK_ROOT}/main
+
+COPY --from=fe-builder /app/dist/. ${LAMBDA_TASK_ROOT}/public
+
+CMD ["main"]
